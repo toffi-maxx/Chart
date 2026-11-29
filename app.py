@@ -10,6 +10,19 @@ import yfinance as yf
 
 st.set_page_config(page_title="Signalpult", page_icon="📈")
 
+st.markdown("""<style>
+.st-key-nav {position: fixed !important; left: 0; right: 0; bottom: 52px; z-index: 999990;
+  width: 100% !important; background: #111418; border-top: 1px solid #333; padding: 8px 4px;}
+.st-key-nav div {width: 100% !important;}
+.st-key-nav [role="radiogroup"] {display: flex; flex-wrap: nowrap; gap: 0;}
+.st-key-nav [role="radiogroup"] label {flex: 1; min-width: 0; margin: 0; justify-content: center;
+  text-align: center; border-radius: 8px; padding: 4px 0;}
+.st-key-nav label > div:first-child {display: none;}
+.st-key-nav label p {font-size: 11px; line-height: 1.5; color: #dde;}
+.st-key-nav label:has(input:checked) {background: #1f4fd1;}
+[data-testid="stMainBlockContainer"] {padding-bottom: 12rem;}
+</style>""", unsafe_allow_html=True)
+
 BEKANNT = {
     "apple": "AAPL", "microsoft": "MSFT", "nvidia": "NVDA", "tesla": "TSLA",
     "amazon": "AMZN", "google": "GOOGL", "alphabet": "GOOGL", "meta": "META",
@@ -103,8 +116,9 @@ except Exception:
     waehrung = ""
 
 waehrung = waehrung_von(symbol)
-start_tab, chart_tab, news_tab, scan_tab, sim_tab, depot_tab = st.tabs(
-    ["🏠 Start", "📊 Chart", "📰 News", "🔎 Scanner", "🎲 Test", "💼 Depot"])
+with st.container(key="nav"):
+    seite = st.radio("Bereich", ["🏠 Start", "📊 Chart", "📰 News", "🔎 Scan", "🎲 Test", "💼 Depot"],
+                     horizontal=True, label_visibility="collapsed", key="seite")
 
 def liste_lesen():
     roh = st.query_params.get("watch", "BTC-EUR,ETH-EUR,AAPL,NVDA,SAP.DE")
@@ -132,7 +146,7 @@ def notiz_speichern(k):
     st.query_params["notes"] = json.dumps({n: t for n, t in alle.items() if t}, ensure_ascii=False)
 
 
-with start_tab:
+if seite.endswith("Start"):
     if symbol in liste_lesen():
         st.success(f"⭐ {symbol} ist in deiner Watchlist")
     else:
@@ -156,7 +170,7 @@ with start_tab:
             st.button("Entfernen", key=f"weg_{w}", on_click=entfernen, args=(w,))
     st.caption("🔖 Liste und Hinweise stecken im Link. Nach Änderungen ein neues Lesezeichen speichern.")
 
-with chart_tab:
+if seite.endswith("Chart"):
     spanne = st.radio("Zeitraum", ["1T", "1W", "1M", "6M", "1J", "2J"], index=3, horizontal=True)
     periode, intervall = {"1T": ("1d", "5m"), "1W": ("5d", "30m"), "1M": ("1mo", "1d"),
                           "6M": ("6mo", "1d"), "1J": ("1y", "1d"), "2J": ("2y", "1wk")}[spanne]
@@ -198,7 +212,7 @@ with chart_tab:
                  "🟠 **Stark gefallen**, Erholung möglich" if rsi < 30 else "⚪ **RSI neutral**")
         st.write(f"📏 Zum Jahreshoch: {(c.iloc[-1] / c.tail(252).max() - 1) * 100:.1f} %")
 
-with depot_tab:
+if seite.endswith("Depot"):
     st.write("Trag ein, was du besitzt oder zum Üben „gekauft“ hast.")
     roh = st.text_area("Pro Zeile: Kürzel, Stückzahl, Kaufpreis",
                        st.query_params.get("depot", "").replace(";", "\n"),
@@ -222,7 +236,7 @@ with depot_tab:
         st.success(f"Gesamt {w}: {zahl(wert)} (Gewinn/Verlust {gewinn:+.2f})")
     st.caption("Wird nur im Link gespeichert. Zum Behalten die Seite mit diesem Link als Lesezeichen sichern. Kaufpreis in der Währung der Aktie.")
 
-with scan_tab:
+if seite.endswith("Scan"):
     st.write("Welche Aktie liegt über ihrem 20-Tage-Hoch, bei viel Handel?")
     liste = st.text_area("Watchlist (Kürzel)", "AAPL MSFT NVDA TSLA AMD AMZN GOOGL META SAP.DE SIE.DE")
     if st.button("Jetzt prüfen", type="primary"):
@@ -240,7 +254,7 @@ with scan_tab:
         if zeilen:
             st.dataframe(pd.DataFrame(zeilen).sort_values("Zum Hoch %", ascending=False), hide_index=True)
 
-with news_tab:
+if seite.endswith("News"):
     try:
         eintraege = yf.Ticker(symbol).news or []
     except Exception:
@@ -258,7 +272,7 @@ with news_tab:
             st.markdown(f"[{sicher}]({link})" if link else sicher)
     st.caption("Einordnung nur nach Stichwörtern, sie kann falsch liegen.")
 
-with sim_tab:
+if seite.endswith("Test"):
     st.write(f"Was wäre bei einem Kauf von **{symbol}** möglich?")
     stop = st.slider("Stop-Loss % (hier steigst du mit Verlust aus)", 1, 30, 5)
     ziel = st.slider("Kursziel %", 1, 50, 10)
@@ -288,4 +302,4 @@ with sim_tab:
     st.caption("Bei Kurssprüngen kann der Verlust höher ausfallen.")
 
 st.divider()
-st.caption("Keine Anlageberatung. Daten: Yahoo Finance.")
+st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 6")
