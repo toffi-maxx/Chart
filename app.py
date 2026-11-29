@@ -1,5 +1,6 @@
 """Signalpult. Start: streamlit run app.py"""
 import difflib
+import json
 import random
 
 import altair as alt
@@ -46,6 +47,22 @@ def suche(text):
     return ergebnis
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def verlauf(symbol, periode, intervall):
+    d = yf.Ticker(symbol).history(period=periode, interval=intervall).dropna(subset=["Close"])
+    if not d.empty:
+        d.index = d.index.tz_localize(None)
+    return d
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def waehrung_von(symbol):
+    try:
+        return yf.Ticker(symbol).fast_info["currency"]
+    except Exception:
+        return ""
+
+
 def abgeschlossen(d):
     if d.empty:
         return d
@@ -85,40 +102,125 @@ try:
 except Exception:
     waehrung = ""
 
-chart_tab, scan_tab, news_tab, sim_tab = st.tabs(["📊 Chart", "🔎 Scanner", "📰 News", "🎲 Test"])
+waehrung = waehrung_von(symbol)
+start_tab, chart_tab, news_tab, scan_tab, sim_tab, depot_tab = st.tabs(
+    ["🏠 Start", "📊 Chart", "📰 News", "🔎 Scanner", "🎲 Test", "💼 Depot"])
+
+def liste_lesen():
+    roh = st.query_params.get("watch", "BTC-EUR,ETH-EUR,AAPL,NVDA,SAP.DE")
+    return [x for x in roh.split(",") if x]
+
+
+def notizen_lesen():
+    try:
+        return json.loads(st.query_params.get("notes", "{}"))
+    except ValueError:
+        return {}
+
+
+def hinzufuegen(k):
+    st.query_params["watch"] = ",".join(dict.fromkeys(liste_lesen() + [k]))
+
+
+def entfernen(k):
+    st.query_params["watch"] = ",".join(x for x in liste_lesen() if x != k)
+
+
+def notiz_speichern(k):
+    alle = notizen_lesen()
+    alle[k] = st.session_state[f"notiz_{k}"].strip()
+    st.query_params["notes"] = json.dumps({n: t for n, t in alle.items() if t}, ensure_ascii=False)
+
+
+with start_tab:
+    if symbol in liste_lesen():
+        st.success(f"⭐ {symbol} ist in deiner Watchlist")
+    else:
+        st.button(f"⭐ {symbol} speichern", on_click=hinzufuegen, args=(symbol,), type="primary")
+    st.subheader("Meine Watchlist")
+    notizen = notizen_lesen()
+    if not liste_lesen():
+        st.info("Noch leer. Suche oben eine Aktie und tippe auf Speichern.")
+    for w in liste_lesen():
+        with st.container(border=True):
+            try:
+                wc = kurse(w)["Close"]
+                st.metric(w, f"{zahl(wc.iloc[-1])} {waehrung_von(w)}",
+                          f"{(wc.iloc[-1] / wc.iloc[-2] - 1) * 100:+.2f} %",
+                          chart_data=wc.tail(30).tolist(), chart_type="area")
+            except Exception:
+                st.warning(f"{w}: keine Daten")
+            st.text_area("📝 Hinweis", notizen.get(w, ""), key=f"notiz_{w}", max_chars=200,
+                         placeholder="z. B. Bei 150 nochmal anschauen",
+                         on_change=notiz_speichern, args=(w,))
+            st.button("Entfernen", key=f"weg_{w}", on_click=entfernen, args=(w,))
+    st.caption("🔖 Liste und Hinweise stecken im Link. Nach Änderungen ein neues Lesezeichen speichern.")
 
 with chart_tab:
-    a, b = st.columns(2)
-    a.metric(f"Kurs {waehrung}", zahl(c.iloc[-1]), f"{(c.iloc[-1] / c.iloc[-2] - 1) * 100:+.2f} %")
-    b.metric("RSI (0–100)", f"{rsi:.0f}")
-    st.caption(f"Stand: {c.index[-1]:%d.%m.%Y}, eventuell verzögert")
-    spanne = st.radio("Zeitraum", ["1 Monat", "6 Monate", "1 Jahr"], index=1, horizontal=True)
-    n = {"1 Monat": 22, "6 Monate": 126, "1 Jahr": 252}[spanne]
-    t = pd.DataFrame({"Kurs": c, "Schnitt 10": kurz, "Schnitt 30": lang}).tail(n)
-    t.index = t.index.tz_localize(None)
-    t = t.rename_axis("Datum").reset_index().melt("Datum", var_name="Linie", value_name="Preis")
-    st.altair_chart(
-        alt.Chart(t).mark_line().encode(
-            x=alt.X("Datum:T", title=None),
-            y=alt.Y("Preis:Q", title=None, scale=alt.Scale(zero=False)),
-            color=alt.Color("Linie:N", title=None, legend=alt.Legend(orient="bottom")),
-            tooltip=["Datum:T", "Linie:N", alt.Tooltip("Preis:Q", format=".2f")],
-        ).properties(height=320)
-    )
+    spanne = st.radio("Zeitraum", ["1T", "1W", "1M", "6M", "1J", "2J"], index=3, horizontal=True)
+    periode, intervall = {"1T": ("1d", "5m"), "1W": ("5d", "30m"), "1M": ("1mo", "1d"),
+                          "6M": ("6mo", "1d"), "1J": ("1y", "1d"), "2J": ("2y", "1wk")}[spanne]
+    try:
+        v = verlauf(symbol, periode, intervall)
+    except Exception:
+        v = pd.DataFrame()
+    if v.empty:
+        st.info("Für diesen Zeitraum gibt es gerade keine Daten.")
+    else:
+        aenderung = (v["Close"].iloc[-1] / v["Close"].iloc[0] - 1) * 100
+        st.metric(f"{symbol} ({waehrung})", zahl(v["Close"].iloc[-1]), f"{aenderung:+.2f} % im Zeitraum")
+        x, y, z = st.columns(3)
+        x.metric("Hoch", zahl(v["High"].max()))
+        y.metric("Tief", zahl(v["Low"].min()))
+        z.metric("RSI (Tage)", f"{rsi:.0f}")
+        art = st.radio("Darstellung", ["Linie", "Kerzen"], horizontal=True)
+        t = v.rename_axis("Zeit").reset_index()
+        achse = alt.X("Zeit:T", title=None)
+        skala = alt.Scale(zero=False)
+        if art == "Linie":
+            farbe = "#16a34a" if aenderung >= 0 else "#dc2626"
+            bild = alt.Chart(t).mark_line(color=farbe, strokeWidth=2).encode(
+                x=achse, y=alt.Y("Close:Q", title=None, scale=skala))
+        else:
+            basis = alt.Chart(t).encode(x=achse, color=alt.condition(
+                "datum.Close >= datum.Open", alt.value("#16a34a"), alt.value("#dc2626")))
+            bild = basis.mark_rule().encode(y=alt.Y("Low:Q", title=None, scale=skala), y2="High:Q") + \
+                basis.mark_bar(size=max(2, min(10, 250 // len(t)))).encode(y="Open:Q", y2="Close:Q")
+        st.altair_chart(bild.properties(height=320))
+        st.caption("Volumen")
+        st.altair_chart(alt.Chart(t).mark_bar(color="#64748b").encode(
+            x=achse, y=alt.Y("Volume:Q", title=None, axis=alt.Axis(format="~s"))).properties(height=90))
     with st.container(border=True):
-        st.subheader("Kurz erklärt")
-        if kurz.iloc[-1] > lang.iloc[-1]:
-            st.write("🟢 **Aufwärtstrend:** Der 10-Tage-Schnitt liegt über dem 30-Tage-Schnitt.")
-        else:
-            st.write("🔴 **Kein Aufwärtstrend:** Der 10-Tage-Schnitt liegt nicht über dem 30-Tage-Schnitt.")
-        if rsi > 70:
-            st.write("🟠 **Stark gestiegen** (RSI über 70). Ein Rücksetzer ist möglich.")
-        elif rsi < 30:
-            st.write("🟠 **Stark gefallen** (RSI unter 30). Eine Erholung ist möglich.")
-        else:
-            st.write("⚪ **RSI neutral:** weder überkauft noch überverkauft.")
-        jahr = c.tail(252)
-        st.write(f"📏 Abstand zum Jahreshoch (Schlusskurse): {(c.iloc[-1] / jahr.max() - 1) * 100:.1f} %")
+        st.subheader("Kurz erklärt (Tagesbasis)")
+        st.write("🟢 **Aufwärtstrend** (10-Tage-Schnitt über 30-Tage-Schnitt)" if kurz.iloc[-1] > lang.iloc[-1]
+                 else "🔴 **Kein Aufwärtstrend** (10-Tage-Schnitt nicht über 30-Tage-Schnitt)")
+        st.write("🟠 **Stark gestiegen**, Rücksetzer möglich" if rsi > 70 else
+                 "🟠 **Stark gefallen**, Erholung möglich" if rsi < 30 else "⚪ **RSI neutral**")
+        st.write(f"📏 Zum Jahreshoch: {(c.iloc[-1] / c.tail(252).max() - 1) * 100:.1f} %")
+
+with depot_tab:
+    st.write("Trag ein, was du besitzt oder zum Üben „gekauft“ hast.")
+    roh = st.text_area("Pro Zeile: Kürzel, Stückzahl, Kaufpreis",
+                       st.query_params.get("depot", "").replace(";", "\n"),
+                       placeholder="NVDA, 2, 150.50\nBTC-EUR, 0.01, 55000")
+    st.query_params["depot"] = roh.replace("\n", ";")
+    summen = {}
+    for zeile in roh.splitlines():
+        if not zeile.strip():
+            continue
+        try:
+            k, menge, preis = [x.strip() for x in zeile.split(",")]
+            k, menge, preis = k.upper(), float(menge), float(preis)
+            jetzt, w = kurse(k)["Close"].iloc[-1], waehrung_von(k)
+            wert, gewinn = menge * jetzt, menge * (jetzt - preis)
+            st.metric(f"{k}: {menge:g} Stück", f"{zahl(wert)} {w}", f"{gewinn:+.2f} {w}")
+            alt_wert, alt_gewinn = summen.get(w, (0, 0))
+            summen[w] = (alt_wert + wert, alt_gewinn + gewinn)
+        except Exception:
+            st.warning(f"Nicht lesbar: {zeile} (Dezimalstellen mit Punkt)")
+    for w, (wert, gewinn) in summen.items():
+        st.success(f"Gesamt {w}: {zahl(wert)} (Gewinn/Verlust {gewinn:+.2f})")
+    st.caption("Wird nur im Link gespeichert. Zum Behalten die Seite mit diesem Link als Lesezeichen sichern. Kaufpreis in der Währung der Aktie.")
 
 with scan_tab:
     st.write("Welche Aktie liegt über ihrem 20-Tage-Hoch, bei viel Handel?")
