@@ -11,16 +11,17 @@ import yfinance as yf
 st.set_page_config(page_title="Signalpult", page_icon="📈")
 
 st.markdown("""<style>
-.st-key-nav {position: fixed !important; left: 0; right: 0; bottom: 52px; z-index: 999990;
-  width: 100% !important; background: #111418; border-top: 1px solid #333; padding: 8px 4px;}
-.st-key-nav div {width: 100% !important;}
-.st-key-nav [role="radiogroup"] {display: flex; flex-wrap: nowrap; gap: 0;}
-.st-key-nav [role="radiogroup"] label {flex: 1; min-width: 0; margin: 0; justify-content: center;
-  text-align: center; border-radius: 8px; padding: 4px 0;}
-.st-key-nav label > div:first-child {display: none;}
-.st-key-nav label p {font-size: 11px; line-height: 1.5; color: #dde;}
-.st-key-nav label:has(input:checked) {background: #1f4fd1;}
-[data-testid="stMainBlockContainer"] {padding-bottom: 12rem;}
+.st-key-nav {position: fixed !important; left: 0; right: 0; bottom: 48px; z-index: 999990;
+  width: 100% !important; background: #111418; border-top: 1px solid #333; padding: 6px 4px;}
+.st-key-nav [data-testid="stElementContainer"], .st-key-nav [data-testid="stButtonGroup"] {width: 100% !important;}
+.st-key-nav [data-testid="stButtonGroup"] > div:last-child {display: flex; flex-wrap: nowrap; width: 100%; gap: 0;}
+.st-key-nav button {flex: 1 1 0; min-width: 0; margin: 0; padding: 4px 0; border: 0 !important;
+  background: transparent !important; color: #9aa3b2 !important;}
+.st-key-nav button div, .st-key-nav button p {display: flex; flex-direction: column;
+  align-items: center; gap: 2px; font-size: 11px; line-height: 1.3;}
+.st-key-nav button span[data-testid="stIconMaterial"] {font-size: 22px; margin: 0;}
+.st-key-nav button[kind="segmented_controlActive"] {color: #5b93ff !important;}
+[data-testid="stMainBlockContainer"] {padding-bottom: 11rem;}
 </style>""", unsafe_allow_html=True)
 
 BEKANNT = {
@@ -86,7 +87,7 @@ def zahl(x):
     return f"{x:,.2f}".replace(",", " ").replace(".", ",").replace(" ", ".")
 
 
-st.title("📈 Signalpult")
+st.title("Signalpult")
 eingabe = st.text_input("Firma oder Coin suchen", "Apple", placeholder="z. B. Nvidia, Siemens, Bitcoin").strip()
 if not eingabe:
     st.stop()
@@ -116,9 +117,14 @@ except Exception:
     waehrung = ""
 
 waehrung = waehrung_von(symbol)
+SEITEN = {"Start": ("home", "Übersicht"), "Chart": ("show_chart", "Chart"),
+          "News": ("article", "Nachrichten"), "Scan": ("search", "Scanner"),
+          "Test": ("science", "Simulation"), "Depot": ("account_balance_wallet", "Depot")}
 with st.container(key="nav"):
-    seite = st.radio("Bereich", ["🏠 Start", "📊 Chart", "📰 News", "🔎 Scan", "🎲 Test", "💼 Depot"],
-                     horizontal=True, label_visibility="collapsed", key="seite")
+    seite = st.segmented_control(
+        "Bereich", list(SEITEN), default="Start", key="seite", label_visibility="collapsed",
+        format_func=lambda x: f":material/{SEITEN[x][0]}: {x}") or "Start"
+st.header(SEITEN[seite][1], divider="blue")
 
 def liste_lesen():
     roh = st.query_params.get("watch", "BTC-EUR,ETH-EUR,AAPL,NVDA,SAP.DE")
@@ -148,9 +154,9 @@ def notiz_speichern(k):
 
 if seite.endswith("Start"):
     if symbol in liste_lesen():
-        st.success(f"⭐ {symbol} ist in deiner Watchlist")
+        st.success(f"{symbol} ist in deiner Watchlist")
     else:
-        st.button(f"⭐ {symbol} speichern", on_click=hinzufuegen, args=(symbol,), type="primary")
+        st.button(f"{symbol} speichern", on_click=hinzufuegen, args=(symbol,), type="primary")
     st.subheader("Meine Watchlist")
     notizen = notizen_lesen()
     if not liste_lesen():
@@ -164,11 +170,11 @@ if seite.endswith("Start"):
                           chart_data=wc.tail(30).tolist(), chart_type="area")
             except Exception:
                 st.warning(f"{w}: keine Daten")
-            st.text_area("📝 Hinweis", notizen.get(w, ""), key=f"notiz_{w}", max_chars=200,
+            st.text_area("Hinweis", notizen.get(w, ""), key=f"notiz_{w}", max_chars=200,
                          placeholder="z. B. Bei 150 nochmal anschauen",
                          on_change=notiz_speichern, args=(w,))
             st.button("Entfernen", key=f"weg_{w}", on_click=entfernen, args=(w,))
-    st.caption("🔖 Liste und Hinweise stecken im Link. Nach Änderungen ein neues Lesezeichen speichern.")
+    st.caption("Liste und Hinweise stecken im Link. Nach Änderungen ein neues Lesezeichen speichern.")
 
 if seite.endswith("Chart"):
     spanne = st.radio("Zeitraum", ["1T", "1W", "1M", "6M", "1J", "2J"], index=3, horizontal=True)
@@ -206,11 +212,11 @@ if seite.endswith("Chart"):
             x=achse, y=alt.Y("Volume:Q", title=None, axis=alt.Axis(format="~s"))).properties(height=90))
     with st.container(border=True):
         st.subheader("Kurz erklärt (Tagesbasis)")
-        st.write("🟢 **Aufwärtstrend** (10-Tage-Schnitt über 30-Tage-Schnitt)" if kurz.iloc[-1] > lang.iloc[-1]
-                 else "🔴 **Kein Aufwärtstrend** (10-Tage-Schnitt nicht über 30-Tage-Schnitt)")
-        st.write("🟠 **Stark gestiegen**, Rücksetzer möglich" if rsi > 70 else
-                 "🟠 **Stark gefallen**, Erholung möglich" if rsi < 30 else "⚪ **RSI neutral**")
-        st.write(f"📏 Zum Jahreshoch: {(c.iloc[-1] / c.tail(252).max() - 1) * 100:.1f} %")
+        st.write(":green[●] **Aufwärtstrend** (10-Tage-Schnitt über 30-Tage-Schnitt)" if kurz.iloc[-1] > lang.iloc[-1]
+                 else ":red[●] **Kein Aufwärtstrend** (10-Tage-Schnitt nicht über 30-Tage-Schnitt)")
+        st.write(":orange[●] **Stark gestiegen**, Rücksetzer möglich" if rsi > 70 else
+                 ":orange[●] **Stark gefallen**, Erholung möglich" if rsi < 30 else ":gray[●] **RSI neutral**")
+        st.write(f"Zum Jahreshoch: {(c.iloc[-1] / c.tail(252).max() - 1) * 100:.1f} %")
 
 if seite.endswith("Depot"):
     st.write("Trag ein, was du besitzt oder zum Üben „gekauft“ hast.")
@@ -247,7 +253,7 @@ if seite.endswith("Scan"):
                 vor, x = d.iloc[-21:-1], d.iloc[-1]
                 abstand = (x["Close"] / vor["High"].max() - 1) * 100
                 volumen = x["Volume"] / vor["Volume"].mean()
-                status = "🚀 Ausbruch" if abstand > 0 and volumen > 1.5 else "👀 nah dran" if abstand > -2 else "–"
+                status = "Ausbruch" if abstand > 0 and volumen > 1.5 else "nah dran" if abstand > -2 else "–"
                 zeilen.append({"Aktie": s, "Status": status, "Zum Hoch %": round(abstand, 1), "Volumen x": round(volumen, 1)})
             except Exception:
                 st.warning(f"{s}: keine ausreichenden Daten")
@@ -267,7 +273,7 @@ if seite.endswith("News"):
         link = (inhalt.get("canonicalUrl") or {}).get("url") or inhalt.get("link")
         wert = sum(w in titel.lower() for w in POSITIV) - sum(w in titel.lower() for w in NEGATIV)
         with st.container(border=True):
-            st.caption("🟢 eher positiv" if wert > 0 else "🔴 eher negativ" if wert < 0 else "⚪ nicht eingeordnet")
+            st.caption(":green[●] eher positiv" if wert > 0 else ":red[●] eher negativ" if wert < 0 else ":gray[●] nicht eingeordnet")
             sicher = titel.replace("$", "\\$").replace("[", "(").replace("]", ")")
             st.markdown(f"[{sicher}]({link})" if link else sicher)
     st.caption("Einordnung nur nach Stichwörtern, sie kann falsch liegen.")
@@ -302,4 +308,4 @@ if seite.endswith("Test"):
     st.caption("Bei Kurssprüngen kann der Verlust höher ausfallen.")
 
 st.divider()
-st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 6")
+st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 7")
