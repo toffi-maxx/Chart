@@ -290,6 +290,29 @@ if seite.endswith("Depot"):
 if seite.endswith("Scan"):
     markt.scanner()
 
+if seite.endswith("News"):
+    try:
+        eintraege = yf.Ticker(symbol).news or []
+    except Exception:
+        eintraege = []
+        st.warning("Nachrichten konnten nicht geladen werden.")
+    if not eintraege:
+        st.info(f"Keine Nachrichten zu {symbol} gefunden.")
+    for e in eintraege[:10]:
+        inhalt = e.get("content") or e
+        titel = inhalt.get("title", "")
+        link = (inhalt.get("canonicalUrl") or {}).get("url") or inhalt.get("link")
+        quelle = (inhalt.get("provider") or {}).get("displayName") or inhalt.get("publisher", "")
+        datum = str(inhalt.get("pubDate", ""))[:10]
+        wert = sum(w in titel.lower() for w in POSITIV) - sum(w in titel.lower() for w in NEGATIV)
+        with st.container(border=True):
+            st.caption(":green[●] eher positiv" if wert > 0 else
+                       ":red[●] eher negativ" if wert < 0 else ":gray[●] nicht eingeordnet")
+            sicher = titel.replace("$", "\\$").replace("[", "(").replace("]", ")")
+            st.markdown(f"[{sicher}]({link})" if link else sicher)
+            st.caption(" ".join(x for x in (quelle, datum) if x))
+    st.caption("Einordnung nur nach Stichwörtern, sie kann falsch liegen.")
+
 if seite.endswith("Test"):
     st.write(f"Was wäre bei einem Kauf von **{symbol}** möglich?")
     stop = st.slider("Stop-Loss % (hier steigst du mit Verlust aus)", 1, 30, 5)
@@ -348,4 +371,4 @@ if seite.endswith("Test"):
             st.warning("Vergangene Ergebnisse sagen die Zukunft nicht voraus. Wenige Trades sind wenig aussagekräftig.")
 
 st.divider()
-st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 10")
+st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 11")
