@@ -1,5 +1,6 @@
 """Signalpult. Start: streamlit run app.py"""
 import difflib
+import html
 import json
 import random
 
@@ -38,6 +39,19 @@ st.markdown("""<style>
 .st-key-nav button[aria-checked="true"] {color: #5b93ff !important; background: #1b2540 !important;}
 [data-testid="stMainBlockContainer"] {padding-top: 3.5rem;}
 h1 {font-size: 1.7rem !important;} h2 {font-size: 1.4rem !important;} h3 {font-size: 1.15rem !important;}
+.stApp {background: radial-gradient(900px 420px at 50% -80px, #17264f 0%, #0a0d14 70%) fixed;}
+[data-testid="stHeader"] {background: transparent;}
+.marke {font-size: 1.15rem; font-weight: 800; letter-spacing: .02em; display: flex; gap: 8px; align-items: center;}
+.marke i {width: 12px; height: 12px; border-radius: 4px; background: linear-gradient(135deg,#4f8cff,#22d3a6);}
+.held {background: linear-gradient(135deg,#1d3a8a,#111a33); border: 1px solid #2c4382;
+  border-radius: 20px; padding: 18px; margin: 4px 0 8px;}
+.held small {color: #a9b7da;} .held b {display: block; font-size: 2.2rem; margin: 4px 0; color: #fff;}
+.held span {border-radius: 99px; padding: 3px 10px; font-size: .85rem; font-weight: 700;}
+[data-testid="stMetric"] {background: #121826; border: 1px solid #222b40; border-radius: 16px; padding: 14px;}
+[data-testid="stExpander"] details {background: #121826; border: 1px solid #222b40; border-radius: 14px;}
+.stButton button {border-radius: 12px; font-weight: 600;}
+.stButton button[kind="primary"] {background: #2f6bff; border-color: #2f6bff; color: #fff;}
+div[data-baseweb="input"], div[data-baseweb="select"] > div {border-radius: 14px;}
 </style>""", unsafe_allow_html=True)
 
 BEKANNT = {
@@ -103,14 +117,14 @@ def zahl(x):
     return f"{x:,.2f}".replace(",", " ").replace(".", ",").replace(" ", ".")
 
 
-st.title("Signalpult")
-eingabe = st.text_input("Firma oder Coin suchen", "Apple", placeholder="z. B. Nvidia, Siemens, Bitcoin", key="suche").strip()
+st.markdown('<div class="marke"><i></i>Signalpult</div>', unsafe_allow_html=True)
+eingabe = st.text_input("Firma oder Coin suchen", "Apple", placeholder="Firma oder Coin suchen", key="suche", label_visibility="collapsed").strip()
 if not eingabe:
     st.stop()
 treffer = {eingabe: eingabe} if eingabe in markt.AKTIEN else suche(eingabe)
 if not treffer:
     treffer = {eingabe.upper(): eingabe.upper()}
-auswahl = st.selectbox("Treffer", list(treffer))
+auswahl = st.selectbox("Treffer", list(treffer), label_visibility="collapsed")
 symbol = treffer[auswahl]
 
 try:
@@ -140,7 +154,14 @@ with st.container(key="nav"):
     seite = st.segmented_control(
         "Bereich", list(SEITEN), default="Start", key="seite", label_visibility="collapsed",
         format_func=lambda x: f":material/{SEITEN[x][0]}: {x}") or "Start"
-st.header(SEITEN[seite][1], divider="blue")
+if seite in ("Chart", "News", "Test"):
+    diff_tag = (c.iloc[-1] / c.iloc[-2] - 1) * 100
+    farbe = "#22d3a6" if diff_tag >= 0 else "#ff6b7a"
+    st.markdown(f'<div class="held"><small>{html.escape(auswahl)}</small><b>{zahl(c.iloc[-1])} {waehrung}</b>'
+                f'<span style="color:{farbe};background:{farbe}22">{diff_tag:+.2f} % zum Vortag</span></div>',
+                unsafe_allow_html=True)
+else:
+    st.subheader(SEITEN[seite][1])
 
 def liste_lesen():
     roh = st.query_params.get("watch", "BTC-EUR,ETH-EUR,AAPL,NVDA,SAP.DE")
@@ -169,7 +190,8 @@ def notiz_speichern(k):
 
 
 if seite.endswith("Start"):
-    ansicht = st.radio("Ansicht", ["Watchlist", "Märkte", "Heatmap"], horizontal=True)
+    ansicht = st.segmented_control("Ansicht", ["Watchlist", "Märkte", "Heatmap"], default="Watchlist",
+                                   label_visibility="collapsed", key="ansicht") or "Watchlist"
     if ansicht == "Märkte":
         markt.uebersicht()
     elif ansicht == "Heatmap":
@@ -199,14 +221,15 @@ if seite.endswith("Start"):
         st.caption("Liste und Hinweise stecken im Link. Nach Änderungen ein neues Lesezeichen speichern.")
 
 if seite.endswith("Chart"):
-    zeit = st.selectbox("Kerzenlänge", ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1wk", "1mo"], index=6)
-    periode = {"1m": "5d", "5m": "1mo", "15m": "1mo", "30m": "1mo", "1h": "6mo",
-               "4h": "1y", "1d": "2y", "1wk": "5y", "1mo": "10y"}[zeit]
-    art = st.selectbox("Charttyp", ["Kerzen", "Heikin Ashi", "Balken", "Linie"])
-    oben = st.multiselect("Im Kurschart", ["SMA", "EMA", "Bollinger", "VWAP"], default=["EMA"])
-    unten = st.multiselect("Darunter", ["Volumen", "RSI", "MACD", "Stochastik", "ATR"], default=["Volumen", "RSI"])
-    laenge = st.slider("Länge für SMA, EMA, Bollinger", 5, 200, 20)
-    anzahl = st.slider("Sichtbare Kerzen (Zoom)", 20, 300, 80)
+    with st.expander("Chart-Einstellungen"):
+        zeit = st.selectbox("Kerzenlänge", ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1wk", "1mo"], index=6)
+        periode = {"1m": "5d", "5m": "1mo", "15m": "1mo", "30m": "1mo", "1h": "6mo",
+                   "4h": "1y", "1d": "2y", "1wk": "5y", "1mo": "10y"}[zeit]
+        art = st.selectbox("Charttyp", ["Kerzen", "Heikin Ashi", "Balken", "Linie"])
+        oben = st.multiselect("Im Kurschart", ["SMA", "EMA", "Bollinger", "VWAP"], default=["EMA"])
+        unten = st.multiselect("Darunter", ["Volumen", "RSI", "MACD", "Stochastik", "ATR"], default=["Volumen", "RSI"])
+        laenge = st.slider("Länge für SMA, EMA, Bollinger", 5, 200, 20)
+        anzahl = st.slider("Sichtbare Kerzen (Zoom)", 20, 300, 80)
     try:
         v = verlauf(symbol, periode, "1h" if zeit == "4h" else zeit)
         if zeit == "4h":
@@ -371,4 +394,4 @@ if seite.endswith("Test"):
             st.warning("Vergangene Ergebnisse sagen die Zukunft nicht voraus. Wenige Trades sind wenig aussagekräftig.")
 
 st.divider()
-st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 11")
+st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 12")
