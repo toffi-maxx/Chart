@@ -8,6 +8,8 @@ import pandas as pd
 import streamlit as st
 import yfinance as yf
 
+from analyse import backtest, heikin_ashi, indikatoren
+
 st.set_page_config(page_title="Signalpult", page_icon="📈")
 
 st.markdown("""<style>
@@ -177,46 +179,64 @@ if seite.endswith("Start"):
     st.caption("Liste und Hinweise stecken im Link. Nach Änderungen ein neues Lesezeichen speichern.")
 
 if seite.endswith("Chart"):
-    spanne = st.radio("Zeitraum", ["1T", "1W", "1M", "6M", "1J", "2J"], index=3, horizontal=True)
-    periode, intervall = {"1T": ("1d", "5m"), "1W": ("5d", "30m"), "1M": ("1mo", "1d"),
-                          "6M": ("6mo", "1d"), "1J": ("1y", "1d"), "2J": ("2y", "1wk")}[spanne]
+    zeit = st.selectbox("Kerzenlänge", ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1wk", "1mo"], index=6)
+    periode = {"1m": "5d", "5m": "1mo", "15m": "1mo", "30m": "1mo", "1h": "6mo",
+               "4h": "1y", "1d": "2y", "1wk": "5y", "1mo": "10y"}[zeit]
+    art = st.selectbox("Charttyp", ["Kerzen", "Heikin Ashi", "Balken", "Linie"])
+    oben = st.multiselect("Im Kurschart", ["SMA", "EMA", "Bollinger", "VWAP"], default=["EMA"])
+    unten = st.multiselect("Darunter", ["Volumen", "RSI", "MACD", "Stochastik", "ATR"], default=["Volumen", "RSI"])
+    laenge = st.slider("Länge für SMA, EMA, Bollinger", 5, 200, 20)
+    anzahl = st.slider("Sichtbare Kerzen (Zoom)", 20, 300, 80)
     try:
-        v = verlauf(symbol, periode, intervall)
+        v = verlauf(symbol, periode, "1h" if zeit == "4h" else zeit)
+        if zeit == "4h":
+            # je Handelstag in 4-Stunden-Blöcke ab der ersten Kerze
+            nr = v.groupby(v.index.date).cumcount() // 4
+            v = v.assign(Zeit=v.index).groupby([v.index.date, nr]).agg(
+                {"Zeit": "first", "Open": "first", "High": "max", "Low": "min",
+                 "Close": "last", "Volume": "sum"}).set_index("Zeit")
     except Exception:
         v = pd.DataFrame()
     if v.empty:
-        st.info("Für diesen Zeitraum gibt es gerade keine Daten.")
+        st.info("Für diese Einstellung gibt es gerade keine Daten.")
     else:
-        aenderung = (v["Close"].iloc[-1] / v["Close"].iloc[0] - 1) * 100
-        st.metric(f"{symbol} ({waehrung})", zahl(v["Close"].iloc[-1]), f"{aenderung:+.2f} % im Zeitraum")
-        x, y, z = st.columns(3)
-        x.metric("Hoch", zahl(v["High"].max()))
-        y.metric("Tief", zahl(v["Low"].min()))
-        z.metric("RSI (Tage)", f"{rsi:.0f}")
-        art = st.radio("Darstellung", ["Linie", "Kerzen"], horizontal=True)
-        t = v.rename_axis("Zeit").reset_index()
-        achse = alt.X("Zeit:T", title=None)
-        skala = alt.Scale(zero=False)
+        voll = indikatoren(v, laenge)
+        t = voll.tail(anzahl).rename_axis("Zeit").reset_index()
+        kerzen = (heikin_ashi(v) if art == "Heikin Ashi" else v).tail(anzahl).rename_axis("Zeit").reset_index()
+        st.metric(f"{symbol} ({waehrung})", zahl(v["Close"].iloc[-1]))
+        st.caption(f"Letzte Kerze: {v.index[-1]:%d.%m.%Y %H:%M} (Börsenzeit), eventuell verzögert")
+        # Zeit als Text, damit keine Lücken für Nächte und Wochenenden entstehen
+        for tabelle in (t, kerzen):
+            tabelle["Zeit"] = tabelle["Zeit"].dt.strftime("%y-%m-%d %H:%M")
+        x = alt.X("Zeit:O", title=None, axis=alt.Axis(labels=False, ticks=False))
+        y = alt.Y("Close:Q", title=None, scale=alt.Scale(zero=False))
+        basis = alt.Chart(kerzen).encode(x=x, color=alt.condition(
+            "datum.Close >= datum.Open", alt.value("#16a34a"), alt.value("#dc2626")),
+            tooltip=["Zeit", "Open", "High", "Low", "Close"])
+        docht = basis.mark_rule().encode(y=alt.Y("Low:Q", title=None, scale=alt.Scale(zero=False)), y2="High:Q")
         if art == "Linie":
-            farbe = "#16a34a" if aenderung >= 0 else "#dc2626"
-            bild = alt.Chart(t).mark_line(color=farbe, strokeWidth=2).encode(
-                x=achse, y=alt.Y("Close:Q", title=None, scale=skala))
+            bild = alt.Chart(kerzen).mark_line().encode(x=x, y=y)
+        elif art == "Balken":
+            bild = docht + basis.mark_tick(thickness=2, size=6).encode(y="Close:Q")
         else:
-            basis = alt.Chart(t).encode(x=achse, color=alt.condition(
-                "datum.Close >= datum.Open", alt.value("#16a34a"), alt.value("#dc2626")))
-            bild = basis.mark_rule().encode(y=alt.Y("Low:Q", title=None, scale=skala), y2="High:Q") + \
-                basis.mark_bar(size=max(2, min(10, 250 // len(t)))).encode(y="Open:Q", y2="Close:Q")
-        st.altair_chart(bild.properties(height=320))
-        st.caption("Volumen")
-        st.altair_chart(alt.Chart(t).mark_bar(color="#64748b").encode(
-            x=achse, y=alt.Y("Volume:Q", title=None, axis=alt.Axis(format="~s"))).properties(height=90))
-    with st.container(border=True):
-        st.subheader("Kurz erklärt (Tagesbasis)")
-        st.write(":green[●] **Aufwärtstrend** (10-Tage-Schnitt über 30-Tage-Schnitt)" if kurz.iloc[-1] > lang.iloc[-1]
-                 else ":red[●] **Kein Aufwärtstrend** (10-Tage-Schnitt nicht über 30-Tage-Schnitt)")
-        st.write(":orange[●] **Stark gestiegen**, Rücksetzer möglich" if rsi > 70 else
-                 ":orange[●] **Stark gefallen**, Erholung möglich" if rsi < 30 else ":gray[●] **RSI neutral**")
-        st.write(f"Zum Jahreshoch: {(c.iloc[-1] / c.tail(252).max() - 1) * 100:.1f} %")
+            bild = docht + basis.mark_bar(size=max(1, 240 // len(kerzen))).encode(y="Open:Q", y2="Close:Q")
+        farben = {"SMA": "#f59e0b", "EMA": "#3b82f6", "BB oben": "#a78bfa", "BB unten": "#a78bfa", "VWAP": "#ec4899"}
+        for name in oben:
+            if name == "VWAP" and zeit in ("1d", "1wk", "1mo"):
+                st.caption("VWAP gibt es nur bei Kerzen unter einem Tag.")
+                continue
+            for spalte in (["BB oben", "BB unten"] if name == "Bollinger" else [name]):
+                bild += alt.Chart(t).mark_line(color=farben[spalte]).encode(x=x, y=f"{spalte}:Q")
+        st.altair_chart(bild.properties(height=340))
+        st.caption("SMA orange, EMA blau, Bollinger violett, VWAP pink")
+        for name in unten:
+            st.caption(name)
+            spalten = {"Volumen": ["Volume"], "MACD": ["MACD", "Signal"]}.get(name, [name])
+            lang_df = t.melt("Zeit", value_vars=spalten, var_name="Linie", value_name="Wert")
+            grund = alt.Chart(lang_df).encode(x=x, y=alt.Y("Wert:Q", title=None))
+            teil = grund.mark_bar() if name == "Volumen" else grund.mark_line().encode(
+                color=alt.Color("Linie:N", legend=None))
+            st.altair_chart(teil.properties(height=100))
 
 if seite.endswith("Depot"):
     st.write("Trag ein, was du besitzt oder zum Üben „gekauft“ hast.")
@@ -307,5 +327,33 @@ if seite.endswith("Test"):
     st.write(f"Bei {stop} % Stop-Loss wäre die Positionsgröße etwa **{zahl(risiko / (stop / 100))}** (in der Währung deines Betrags).")
     st.caption("Bei Kurssprüngen kann der Verlust höher ausfallen.")
 
+if seite.endswith("Test"):
+    st.divider()
+    st.subheader("Strategie-Backtest")
+    strategie = st.selectbox("Strategie", ["EMA-Kreuzung", "MACD", "RSI-Erholung"])
+    st.caption({"EMA-Kreuzung": "Einstieg: EMA 10 kreuzt EMA 30 nach oben. Ausstieg: nach unten.",
+                "MACD": "Einstieg: MACD kreuzt Signallinie nach oben. Ausstieg: nach unten.",
+                "RSI-Erholung": "Einstieg: RSI steigt wieder über 30. Ausstieg: RSI über 60."}[strategie])
+    bs = st.number_input("Stop-Loss % ", 1.0, 50.0, 8.0)
+    bz = st.number_input("Take-Profit % ", 1.0, 200.0, 20.0)
+    bg = st.number_input("Gebühr je Order %", 0.0, 5.0, 0.1)
+    bsl = st.number_input("Slippage je Order %", 0.0, 5.0, 0.05)
+    if st.button("Backtest starten", type="primary"):
+        h = verlauf(symbol, "10y", "1d")
+        h = h[h.index.date < pd.Timestamp.now().date()]
+        if len(h) < 300:
+            st.error("Zu wenig Historie für einen Backtest.")
+        else:
+            grenze = int(len(h) * 0.7)
+            e1, k1 = backtest(h, strategie, bs, bz, bg, bsl, 50, grenze)
+            e2, k2 = backtest(h, strategie, bs, bz, bg, bsl, grenze)
+            tabelle = pd.DataFrame({"Früher (70 %)": e1, "Später (30 %)": e2}, dtype=float).round(2)
+            st.dataframe(tabelle)
+            st.caption(f"Daten: {h.index[0]:%d.%m.%Y} bis {h.index[-1]:%d.%m.%Y}. Startkapital je Abschnitt 10.000.")
+            for titel, k in [("Kapitalverlauf früher", k1), ("Kapitalverlauf später", k2)]:
+                st.caption(titel)
+                st.line_chart(k)
+            st.warning("Vergangene Ergebnisse sagen die Zukunft nicht voraus. Wenige Trades sind wenig aussagekräftig.")
+
 st.divider()
-st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 7")
+st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 8")
