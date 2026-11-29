@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 import yfinance as yf
 
+import markt
 from analyse import backtest, heikin_ashi, indikatoren
 
 st.set_page_config(page_title="Signalpult", page_icon="📈")
@@ -24,6 +25,19 @@ st.markdown("""<style>
 .st-key-nav button span[data-testid="stIconMaterial"] {font-size: 22px; margin: 0;}
 .st-key-nav button[kind="segmented_controlActive"] {color: #5b93ff !important;}
 [data-testid="stMainBlockContainer"] {padding-bottom: 11rem;}
+.st-key-nav {padding: 6px 2px !important;}
+.st-key-nav div {width: 100% !important; max-width: 100% !important; min-width: 0 !important;}
+.st-key-nav div:has(> button) {display: grid !important;
+  grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0 !important;}
+.st-key-nav button {width: 100% !important; min-width: 0 !important; margin: 0 !important;
+  padding: 4px 0 !important; min-height: 48px;}
+.st-key-nav button, .st-key-nav button div, .st-key-nav button p {display: flex !important;
+  flex-direction: column !important; align-items: center !important; justify-content: center !important;}
+.st-key-nav button * {margin: 0 !important; gap: 2px !important;}
+.st-key-nav button[kind$="Active"], .st-key-nav button[data-testid$="Active"],
+.st-key-nav button[aria-checked="true"] {color: #5b93ff !important; background: #1b2540 !important;}
+[data-testid="stMainBlockContainer"] {padding-top: 3.5rem;}
+h1 {font-size: 1.7rem !important;} h2 {font-size: 1.4rem !important;} h3 {font-size: 1.15rem !important;}
 </style>""", unsafe_allow_html=True)
 
 BEKANNT = {
@@ -90,10 +104,10 @@ def zahl(x):
 
 
 st.title("Signalpult")
-eingabe = st.text_input("Firma oder Coin suchen", "Apple", placeholder="z. B. Nvidia, Siemens, Bitcoin").strip()
+eingabe = st.text_input("Firma oder Coin suchen", "Apple", placeholder="z. B. Nvidia, Siemens, Bitcoin", key="suche").strip()
 if not eingabe:
     st.stop()
-treffer = suche(eingabe)
+treffer = {eingabe: eingabe} if eingabe in markt.AKTIEN else suche(eingabe)
 if not treffer:
     treffer = {eingabe.upper(): eingabe.upper()}
 auswahl = st.selectbox("Treffer", list(treffer))
@@ -155,28 +169,34 @@ def notiz_speichern(k):
 
 
 if seite.endswith("Start"):
-    if symbol in liste_lesen():
-        st.success(f"{symbol} ist in deiner Watchlist")
+    ansicht = st.radio("Ansicht", ["Watchlist", "Märkte", "Heatmap"], horizontal=True)
+    if ansicht == "Märkte":
+        markt.uebersicht()
+    elif ansicht == "Heatmap":
+        markt.heatmap()
     else:
-        st.button(f"{symbol} speichern", on_click=hinzufuegen, args=(symbol,), type="primary")
-    st.subheader("Meine Watchlist")
-    notizen = notizen_lesen()
-    if not liste_lesen():
-        st.info("Noch leer. Suche oben eine Aktie und tippe auf Speichern.")
-    for w in liste_lesen():
-        with st.container(border=True):
-            try:
-                wc = kurse(w)["Close"]
-                st.metric(w, f"{zahl(wc.iloc[-1])} {waehrung_von(w)}",
-                          f"{(wc.iloc[-1] / wc.iloc[-2] - 1) * 100:+.2f} %",
-                          chart_data=wc.tail(30).tolist(), chart_type="area")
-            except Exception:
-                st.warning(f"{w}: keine Daten")
-            st.text_area("Hinweis", notizen.get(w, ""), key=f"notiz_{w}", max_chars=200,
-                         placeholder="z. B. Bei 150 nochmal anschauen",
-                         on_change=notiz_speichern, args=(w,))
-            st.button("Entfernen", key=f"weg_{w}", on_click=entfernen, args=(w,))
-    st.caption("Liste und Hinweise stecken im Link. Nach Änderungen ein neues Lesezeichen speichern.")
+        if symbol in liste_lesen():
+            st.success(f"{symbol} ist in deiner Watchlist")
+        else:
+            st.button(f"{symbol} speichern", on_click=hinzufuegen, args=(symbol,), type="primary")
+        st.subheader("Meine Watchlist")
+        notizen = notizen_lesen()
+        if not liste_lesen():
+            st.info("Noch leer. Suche oben eine Aktie und tippe auf Speichern.")
+        for w in liste_lesen():
+            with st.container(border=True):
+                try:
+                    wc = kurse(w)["Close"]
+                    st.metric(w, f"{zahl(wc.iloc[-1])} {waehrung_von(w)}",
+                              f"{(wc.iloc[-1] / wc.iloc[-2] - 1) * 100:+.2f} %",
+                              chart_data=wc.tail(30).tolist(), chart_type="area")
+                except Exception:
+                    st.warning(f"{w}: keine Daten")
+                st.text_area("Hinweis", notizen.get(w, ""), key=f"notiz_{w}", max_chars=200,
+                             placeholder="z. B. Bei 150 nochmal anschauen",
+                             on_change=notiz_speichern, args=(w,))
+                st.button("Entfernen", key=f"weg_{w}", on_click=entfernen, args=(w,))
+        st.caption("Liste und Hinweise stecken im Link. Nach Änderungen ein neues Lesezeichen speichern.")
 
 if seite.endswith("Chart"):
     zeit = st.selectbox("Kerzenlänge", ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1wk", "1mo"], index=6)
@@ -236,6 +256,11 @@ if seite.endswith("Chart"):
             grund = alt.Chart(lang_df).encode(x=x, y=alt.Y("Wert:Q", title=None))
             teil = grund.mark_bar() if name == "Volumen" else grund.mark_line().encode(
                 color=alt.Color("Linie:N", legend=None))
+            if name == "RSI":
+                teil += alt.Chart(pd.DataFrame({"Wert": [30, 70]})).mark_rule(
+                    color="#888", strokeDash=[4, 4]).encode(y="Wert:Q")
+            if name == "Volumen":
+                teil = teil.encode(y=alt.Y("Wert:Q", title=None, axis=alt.Axis(format="~s")))
             st.altair_chart(teil.properties(height=100))
 
 if seite.endswith("Depot"):
@@ -263,40 +288,7 @@ if seite.endswith("Depot"):
     st.caption("Wird nur im Link gespeichert. Zum Behalten die Seite mit diesem Link als Lesezeichen sichern. Kaufpreis in der Währung der Aktie.")
 
 if seite.endswith("Scan"):
-    st.write("Welche Aktie liegt über ihrem 20-Tage-Hoch, bei viel Handel?")
-    liste = st.text_area("Watchlist (Kürzel)", "AAPL MSFT NVDA TSLA AMD AMZN GOOGL META SAP.DE SIE.DE")
-    if st.button("Jetzt prüfen", type="primary"):
-        zeilen = []
-        for s in liste.upper().replace(",", " ").split():
-            try:
-                d = abgeschlossen(kurse(s))
-                vor, x = d.iloc[-21:-1], d.iloc[-1]
-                abstand = (x["Close"] / vor["High"].max() - 1) * 100
-                volumen = x["Volume"] / vor["Volume"].mean()
-                status = "Ausbruch" if abstand > 0 and volumen > 1.5 else "nah dran" if abstand > -2 else "–"
-                zeilen.append({"Aktie": s, "Status": status, "Zum Hoch %": round(abstand, 1), "Volumen x": round(volumen, 1)})
-            except Exception:
-                st.warning(f"{s}: keine ausreichenden Daten")
-        if zeilen:
-            st.dataframe(pd.DataFrame(zeilen).sort_values("Zum Hoch %", ascending=False), hide_index=True)
-
-if seite.endswith("News"):
-    try:
-        eintraege = yf.Ticker(symbol).news or []
-    except Exception:
-        eintraege = []
-    if not eintraege:
-        st.info("Keine Nachrichten gefunden.")
-    for e in eintraege[:8]:
-        inhalt = e.get("content") or e
-        titel = inhalt.get("title", "")
-        link = (inhalt.get("canonicalUrl") or {}).get("url") or inhalt.get("link")
-        wert = sum(w in titel.lower() for w in POSITIV) - sum(w in titel.lower() for w in NEGATIV)
-        with st.container(border=True):
-            st.caption(":green[●] eher positiv" if wert > 0 else ":red[●] eher negativ" if wert < 0 else ":gray[●] nicht eingeordnet")
-            sicher = titel.replace("$", "\\$").replace("[", "(").replace("]", ")")
-            st.markdown(f"[{sicher}]({link})" if link else sicher)
-    st.caption("Einordnung nur nach Stichwörtern, sie kann falsch liegen.")
+    markt.scanner()
 
 if seite.endswith("Test"):
     st.write(f"Was wäre bei einem Kauf von **{symbol}** möglich?")
@@ -356,4 +348,4 @@ if seite.endswith("Test"):
             st.warning("Vergangene Ergebnisse sagen die Zukunft nicht voraus. Wenige Trades sind wenig aussagekräftig.")
 
 st.divider()
-st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 8")
+st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 10")
