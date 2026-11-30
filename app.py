@@ -17,6 +17,18 @@ from analyse import backtest, heikin_ashi, indikatoren
 st.set_page_config(page_title="Signalpult", page_icon="📈")
 
 st.markdown(design.CSS, unsafe_allow_html=True)
+if "gestartet" not in st.session_state:
+    st.session_state["gestartet"] = True
+    st.markdown("""<style>
+.start {position:fixed; inset:0; z-index:1000000; background:#131519; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:18px; animation:weg .5s ease 2s forwards;}
+.start b {font-size:1.8rem; letter-spacing:.18em; color:#f2d486;} .start small {color:#949ba7;}
+.start .balken {width:170px; height:4px; border-radius:4px; background:#2b3038; overflow:hidden;}
+.start .balken i {display:block; height:100%; background:#6c9cff; animation:voll 2s ease forwards;}
+@keyframes voll {from {width:0} to {width:100%}}
+@keyframes weg {to {opacity:0; visibility:hidden}}
+</style><div class="start"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgOTYiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2ZmZTA4YSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2M4OTIyZSIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxwYXRoIGZpbGw9InVybCgjZykiIGQ9Ik0xMiA3MCA2IDIybDMwIDIyTDYwIDhsMjQgMzYgMzAtMjItNiA0OHoiLz48cmVjdCB4PSIxMiIgeT0iNzYiIHdpZHRoPSI5NiIgaGVpZ2h0PSIxMiIgcng9IjQiIGZpbGw9InVybCgjZykiLz48cGF0aCBkPSJNMzIgNjJsMTYtMTAgMTMgNyAyNi0yMCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMTMxNTE5IiBzdHJva2Utd2lkdGg9IjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvc3ZnPg==" width="110" alt="Krone"><b>SIGNALPULT</b><small>Märkte im Blick</small><div class="balken"><i></i></div><small>Wird geladen …</small></div>""",
+                unsafe_allow_html=True)
 
 BEKANNT = {
     "apple": "AAPL", "microsoft": "MSFT", "nvidia": "NVDA", "tesla": "TSLA",
@@ -81,7 +93,7 @@ def zahl(x):
     return f"{x:,.2f}".replace(",", " ").replace(".", ",").replace(" ", ".")
 
 
-st.markdown('<div class="marke"><i></i>Signalpult</div>', unsafe_allow_html=True)
+st.markdown('<div class="marke" style="display:flex;align-items:center;gap:8px"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgOTYiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2ZmZTA4YSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2M4OTIyZSIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxwYXRoIGZpbGw9InVybCgjZykiIGQ9Ik0xMiA3MCA2IDIybDMwIDIyTDYwIDhsMjQgMzYgMzAtMjItNiA0OHoiLz48cmVjdCB4PSIxMiIgeT0iNzYiIHdpZHRoPSI5NiIgaGVpZ2h0PSIxMiIgcng9IjQiIGZpbGw9InVybCgjZykiLz48cGF0aCBkPSJNMzIgNjJsMTYtMTAgMTMgNyAyNi0yMCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMTMxNTE5IiBzdHJva2Utd2lkdGg9IjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvc3ZnPg==" width="32" alt="">SIGNALPULT</div>', unsafe_allow_html=True)
 eingabe = st.text_input("Firma oder Coin suchen", "Apple", placeholder="Firma oder Coin suchen", key="suche", label_visibility="collapsed").strip()
 if not eingabe:
     st.stop()
@@ -370,4 +382,4 @@ if bereich.endswith("Test"):
             st.warning("Vergangene Ergebnisse sagen die Zukunft nicht voraus. Wenige Trades sind wenig aussagekräftig.")
 
 st.divider()
-st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 14")
+st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 16")
