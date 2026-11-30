@@ -69,7 +69,8 @@ FILTER = {
 
 def oeffnen(symbol):
     st.session_state["suche"] = symbol
-    st.session_state["seite"] = "Chart"
+    st.session_state["seite"] = "Analyse"
+    st.session_state["unter_Analyse"] = "Chart"
 
 
 def auswahl_oeffnen(symbole, key):
