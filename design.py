@@ -38,6 +38,12 @@ h1 {font-size:1.6rem !important;} h2 {font-size:1.3rem !important;} h3 {font-siz
 .st-key-nav button p {font-size:11px;}
 .st-key-nav button[kind$="Active"], .st-key-nav button[data-testid$="Active"],
 .st-key-nav button[aria-checked="true"] {color:var(--akzent) !important; background:#232936 !important;}
+.stApp {background:linear-gradient(180deg,#18213a 0,#131519 340px) fixed;}
+.karte, [data-testid="stMetric"], .held {box-shadow:0 6px 18px #0005;}
+.held {background:linear-gradient(135deg,#22345f,#1c1f25);}
+.raster .karte {border-top:2px solid var(--akzent);}
+h3 {padding-top:.6rem !important;}
+.stButton button, .stDownloadButton button {min-height:44px;}
 </style>"""
 
 

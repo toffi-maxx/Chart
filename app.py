@@ -11,6 +11,7 @@ import yfinance as yf
 
 import dashboard
 import design
+import extras
 import markt
 from analyse import backtest, heikin_ashi, indikatoren
 
@@ -125,7 +126,8 @@ except Exception:
 waehrung = waehrung_von(symbol)
 SEITEN = {"Start": "home", "Märkte": "monitoring", "Analyse": "show_chart",
           "Labor": "science", "Depot": "account_balance_wallet"}
-UNTER = {"Märkte": ["Watchlist", "Indizes", "Heatmap", "Scan"], "Analyse": ["Chart", "News"]}
+UNTER = {"Märkte": ["Watchlist", "Indizes", "Heatmap", "Scan"], "Analyse": ["Chart", "News", "Vergleich", "KI-Chat"],
+         "Depot": ["Depot", "Journal"]}
 with st.container(key="nav"):
     seite = st.segmented_control(
         "Bereich", list(SEITEN), default="Start", key="seite", label_visibility="collapsed",
@@ -274,6 +276,13 @@ if bereich.endswith("Chart"):
                 teil = teil.encode(y=alt.Y("Wert:Q", title=None, axis=alt.Axis(format="~s")))
             st.altair_chart(teil.properties(height=100))
 
+if bereich == "Vergleich":
+    extras.vergleich(symbol)
+if bereich == "KI-Chat":
+    extras.chat(symbol, daten)
+if bereich == "Journal":
+    extras.journal()
+
 if bereich.endswith("Depot"):
     st.write("Trag ein, was du besitzt oder zum Üben „gekauft“ hast.")
     roh = st.text_area("Pro Zeile: Kürzel, Stückzahl, Kaufpreis",
@@ -382,4 +391,4 @@ if bereich.endswith("Test"):
             st.warning("Vergangene Ergebnisse sagen die Zukunft nicht voraus. Wenige Trades sind wenig aussagekräftig.")
 
 st.divider()
-st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 17")
+st.caption("Keine Anlageberatung. Daten: Yahoo Finance. Version 18")
